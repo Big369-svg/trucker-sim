@@ -9,10 +9,9 @@ html
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     body { overflow: hidden; background: #111; font-family: 'Segoe UI', sans-serif; color: #fff; }
     #hud {
-      position: fixed; top: 16px; left: 16px;
-      background: rgba(15, 20, 25, 0.82); border: 1px solid #3a4a5a;
+      position: fixed; top: 16px; left: 16px; z-index: 10;
+      background: rgba(15, 20, 25, 0.85); border: 1px solid #3a4a5a;
       padding: 14px 18px; border-radius: 8px; max-width: 310px;
-      backdrop-filter: blur(4px);
     }
     h1 { font-size: 16px; color: #f59e0b; margin-bottom: 6px; letter-spacing: 0.5px; }
     .stat { font-size: 13px; margin: 4px 0; color: #cbd5e1; }
@@ -20,7 +19,7 @@ html
     .controls { margin-top: 10px; padding-top: 8px; border-top: 1px solid #334155; font-size: 12px; line-height: 1.6; color: #94a3b8; }
     kbd { background: #1e293b; border: 1px solid #475569; padding: 1px 5px; border-radius: 4px; color: #f8fafc; font-family: monospace; }
     #cb-panel {
-      position: fixed; bottom: 16px; right: 16px;
+      position: fixed; bottom: 16px; right: 16px; z-index: 10;
       background: rgba(15, 20, 25, 0.88); border: 2px solid #475569;
       padding: 12px 16px; border-radius: 8px; width: 250px;
     }
@@ -37,20 +36,15 @@ html
     #crosshair {
       position: fixed; top: 50%; left: 50%; width: 6px; height: 6px;
       background: rgba(255,255,255,0.6); border-radius: 50%;
-      transform: translate(-50%, -50%); display: none; pointer-events: none;
+      transform: translate(-50%, -50%); display: none; pointer-events: none; z-index: 10;
     }
   </style>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com"
-      }
-    }
-  </script>
+  <script src="https://jsdelivr.net"></script>
 </head>
 <body>
   <div id="hud">
     <h1>RIG SIM // CH-19</h1>
+    <div class="stat">Engine: <span id="engine-txt">Loading 3D...</span></div>
     <div class="stat">Mode: <span id="mode-txt">DRIVING CAB</span></div>
     <div class="stat">Speed: <span id="speed-txt">0</span> MPH</div>
     <div class="stat">Cigarette: <span id="cig-txt">Unlit</span></div>
@@ -76,10 +70,17 @@ html
 
   <div id="crosshair"></div>
 
-  <script type="module">
-    import * as THREE from 'three';
+  <script>
+    window.addEventListener('error', (e) => {
+      document.getElementById('engine-txt').textContent = 'Error: ' + e.message;
+    });
 
-    // --- SCENE & RENDERER ---
+    if (typeof THREE === 'undefined') {
+      document.getElementById('engine-txt').textContent = 'Blocked CDN (check internet/adblock)';
+    } else {
+      document.getElementById('engine-txt').textContent = '3D Online';
+    }
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87ceeb);
     scene.fog = new THREE.FogExp2(0x87ceeb, 0.0045);
@@ -87,25 +88,20 @@ html
     const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 500);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
     document.body.appendChild(renderer.domElement);
 
-    // --- LIGHTING ---
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b5323, 0.9);
     scene.add(hemiLight);
 
     const sun = new THREE.DirectionalLight(0xfff5e0, 1.4);
     sun.position.set(40, 80, 30);
-    sun.castShadow = true;
     scene.add(sun);
 
-    // --- GROUND & HIGHWAY ---
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(2000, 2000),
       new THREE.MeshStandardMaterial({ color: 0x3b5e2b, roughness: 0.9 })
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
     scene.add(ground);
 
     const road = new THREE.Mesh(
@@ -114,10 +110,8 @@ html
     );
     road.rotation.x = -Math.PI / 2;
     road.position.y = 0.02;
-    road.receiveShadow = true;
     scene.add(road);
 
-    // Dashed Center Line & Trees
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
     const treeLeafMat = new THREE.MeshStandardMaterial({ color: 0x224b1c });
@@ -142,47 +136,38 @@ html
       }
     }
 
-    // --- SEMI TRUCK ---
     const truck = new THREE.Group();
     const cabMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.3, roughness: 0.4 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
 
-    // Hood & Cab
     const hood = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.3, 2.4), cabMat);
     hood.position.set(0, 1.25, -2.2);
-    hood.castShadow = true;
     truck.add(hood);
 
     const cab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 2.2), cabMat);
     cab.position.set(0, 1.8, 0);
-    cab.castShadow = true;
     truck.add(cab);
 
-    // Exhaust Stacks
     [-1.25, 1.25].forEach(x => {
       const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.2), chromeMat);
       stack.position.set(x, 2.2, 0.9);
       truck.add(stack);
     });
 
-    // Trailer
     const trailer = new THREE.Mesh(
       new THREE.BoxGeometry(2.5, 2.8, 9),
       new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 })
     );
     trailer.position.set(0, 2.1, 5.8);
-    trailer.castShadow = true;
     truck.add(trailer);
 
-    // Wheels
-    const wheelPositions = [
+    [
       [-1.2, -2.5], [1.2, -2.5],
       [-1.2, 0.6], [1.2, 0.6],
       [-1.2, 8.5], [1.2, 8.5],
       [-1.2, 9.8], [1.2, 9.8]
-    ];
-    wheelPositions.forEach(([x, z]) => {
+    ].forEach(([x, z]) => {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 16), tireMat);
       w.rotation.z = Math.PI / 2;
       w.position.set(x, 0.55, z);
@@ -191,7 +176,6 @@ html
 
     scene.add(truck);
 
-    // --- FIRST-PERSON CIGARETTE & SMOKE PARTICLES ---
     const cigGroup = new THREE.Group();
     const cigBody = new THREE.Mesh(
       new THREE.CylinderGeometry(0.012, 0.012, 0.14, 8),
@@ -224,7 +208,6 @@ html
       }
     }
 
-    // --- AUDIO (CB RADIO STATIC + MP3 PLAYER) ---
     let audioCtx = null;
     let cbOn = false;
     let cbTimer = 0;
@@ -257,3 +240,169 @@ html
       if (playlist.length > 0) {
         trackIdx = 0;
         cbAudio.src = playlist[0];
+        document.getElementById('next-track-btn').style.display = 'inline-block';
+        if (cbOn) cbAudio.play();
+        document.getElementById('cb-status').textContent = `Loaded ${playlist.length} CB file(s)`;
+      }
+    });
+
+Use code with caution.
+document.getElementById('next-track-btn').addEventListener('click', () => {
+if (playlist.length === 0) return;
+trackIdx = (trackIdx + 1) % playlist.length;
+cbAudio.src = playlist[trackIdx];
+if (cbOn) cbAudio.play();
+});
+cbAudio.addEventListener('ended', () => {
+if (playlist.length > 0 && cbOn) {
+trackIdx = (trackIdx + 1) % playlist.length;
+cbAudio.src = playlist[trackIdx];
+cbAudio.play();
+}
+});
+const keys = {};
+let isWalking = false;
+let hoodCam = false;
+let speed = 0;
+let cigLit = false;
+let puffTimer = 0;
+const walkerPos = new THREE.Vector3(-2.5, 1.7, 0);
+let walkerYaw = 0;
+window.addEventListener('keydown', (e) => {
+const k = e.key.toLowerCase();
+keys[k] = true;
+if (k === 'f') {
+isWalking = !isWalking;
+document.getElementById('mode-txt').textContent = isWalking ? 'ON FOOT (WALKING)' : 'DRIVING CAB';
+document.getElementById('crosshair').style.display = isWalking ? 'block' : 'none';
+if (isWalking) {
+walkerPos.set(truck.position.x - 2.3, 1.7, truck.position.z);
+walkerYaw = truck.rotation.y;
+}
+}
+if (k === 'v' && !isWalking) {
+hoodCam = !hoodCam;
+}
+if (k === 'c') {
+if (!cigLit) {
+cigLit = true;
+cigGroup.visible = true;
+cigTip.material.color.setHex(0xff4500);
+document.getElementById('cig-txt').textContent = 'Lit (Press C to puff)';
+} else {
+puffTimer = 0.4;
+cigTip.material.color.setHex(0xffaa00);
+const puffPos = new THREE.Vector3();
+cigTip.getWorldPosition(puffPos);
+spawnSmoke(puffPos, 8);
+setTimeout(() => { if (cigLit) cigTip.material.color.setHex(0xff4500); }, 400);
+}
+}
+if (k === 'r') {
+cbOn = !cbOn;
+const led = document.getElementById('cb-led');
+const status = document.getElementById('cb-status');
+if (cbOn) {
+led.classList.add('on');
+status.textContent = playlist.length ? 'Playing CB Chatter...' : 'CH 19 Active (Static)';
+playCBSquelch();
+if (playlist.length) cbAudio.play();
+} else {
+led.classList.remove('on', 'tx');
+status.textContent = 'Radio OFF (Press R)';
+cbAudio.pause();
+}
+}
+});
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+window.addEventListener('mousemove', (e) => {
+if (isWalking && document.pointerLockElement === renderer.domElement) {
+walkerYaw -= e.movementX * 0.0025;
+}
+});
+renderer.domElement.addEventListener('click', () => {
+if (isWalking) renderer.domElement.requestPointerLock();
+});
+window.addEventListener('resize', () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
+const clock = new THREE.Clock();
+function animate() {
+requestAnimationFrame(animate);
+const dt = clock.getDelta();
+if (!isWalking) {
+if (keys['w']) speed = Math.min(speed + 18 * dt, 65);
+else if (keys['s']) speed = Math.max(speed - 28 * dt, -15);
+else speed *= 0.985;
+if (Math.abs(speed) > 0.2) {
+const dir = speed >= 0 ? 1 : -1;
+if (keys['a']) truck.rotation.y += 1.1 * dt * dir;
+if (keys['d']) truck.rotation.y -= 1.1 * dt * dir;
+}
+} else {
+speed *= 0.95;
+}
+truck.position.x -= Math.sin(truck.rotation.y) * speed * 0.35 * dt;
+truck.position.z -= Math.cos(truck.rotation.y) * speed * 0.35 * dt;
+if (truck.position.z < -400) truck.position.z += 800;
+if (truck.position.z > 400) truck.position.z -= 800;
+document.getElementById('speed-txt').textContent = Math.abs(Math.round(speed));
+if (!isWalking) {
+const offset = hoodCam
+? new THREE.Vector3(-0.55, 2.35, -0.9)
+: new THREE.Vector3(-0.55, 2.35, -0.35);
+offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), truck.rotation.y);
+camera.position.copy(truck.position).add(offset);
+camera.rotation.set(0, truck.rotation.y, 0);
+} else {
+const walkSpeed = 4.5 * dt;
+const forward = new THREE.Vector3(-Math.sin(walkerYaw), 0, -Math.cos(walkerYaw));
+const right = new THREE.Vector3(Math.cos(walkerYaw), 0, -Math.sin(walkerYaw));
+if (keys['w']) walkerPos.addScaledVector(forward, walkSpeed);
+if (keys['s']) walkerPos.addScaledVector(forward, -walkSpeed);
+if (keys['a']) walkerPos.addScaledVector(right, -walkSpeed);
+if (keys['d']) walkerPos.addScaledVector(right, walkSpeed);
+camera.position.copy(walkerPos);
+camera.rotation.set(0, walkerYaw, 0);
+}
+if (cigLit) {
+puffTimer -= dt;
+cigGroup.position.y = puffTimer > 0 ? -0.10 : -0.18;
+if (Math.random() < 0.15) {
+const tipPos = new THREE.Vector3();
+cigTip.getWorldPosition(tipPos);
+spawnSmoke(tipPos, 1);
+}
+}
+for (let i = smokeParticles.length - 1; i >= 0; i--) {
+const p = smokeParticles[i];
+p.position.y += p.userData.vy;
+p.position.x += p.userData.vx;
+p.scale.multiplyScalar(1.02);
+p.userData.life -= dt * 0.6;
+p.material.opacity = Math.max(0, p.userData.life * 0.45);
+if (p.userData.life <= 0) {
+scene.remove(p);
+smokeParticles.splice(i, 1);
+}
+}
+if (cbOn && playlist.length === 0) {
+cbTimer -= dt;
+if (cbTimer <= 0) {
+playCBSquelch();
+cbTimer = 4 + Math.random() * 8;
+}
+}
+renderer.render(scene, camera);
+}
+animate();
+
+
+
+3. Click **Commit changes...**, wait about **30 seconds**, and do a hard refresh (**Ctrl + Shift + R**) on `https://big369-svg.github.io/trucker-sim/`.
+
+<FollowUp>
+After refreshing, let me know what the **Engine:** line in the top-left HUD says (or if the **sky, highway, and truck** pop right in)!
+</FollowUp>
