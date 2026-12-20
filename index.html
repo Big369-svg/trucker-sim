@@ -1,0 +1,259 @@
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Private Trucker Sim</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body { overflow: hidden; background: #111; font-family: 'Segoe UI', sans-serif; color: #fff; }
+    #hud {
+      position: fixed; top: 16px; left: 16px;
+      background: rgba(15, 20, 25, 0.82); border: 1px solid #3a4a5a;
+      padding: 14px 18px; border-radius: 8px; max-width: 310px;
+      backdrop-filter: blur(4px);
+    }
+    h1 { font-size: 16px; color: #f59e0b; margin-bottom: 6px; letter-spacing: 0.5px; }
+    .stat { font-size: 13px; margin: 4px 0; color: #cbd5e1; }
+    .stat span { color: #fff; font-weight: bold; }
+    .controls { margin-top: 10px; padding-top: 8px; border-top: 1px solid #334155; font-size: 12px; line-height: 1.6; color: #94a3b8; }
+    kbd { background: #1e293b; border: 1px solid #475569; padding: 1px 5px; border-radius: 4px; color: #f8fafc; font-family: monospace; }
+    #cb-panel {
+      position: fixed; bottom: 16px; right: 16px;
+      background: rgba(15, 20, 25, 0.88); border: 2px solid #475569;
+      padding: 12px 16px; border-radius: 8px; width: 250px;
+    }
+    .cb-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .cb-led { width: 10px; height: 10px; border-radius: 50%; background: #334155; }
+    .cb-led.on { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .cb-led.tx { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+    button, label.btn {
+      display: inline-block; background: #2563eb; color: #fff; border: none;
+      padding: 6px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; margin-top: 6px;
+    }
+    button:hover, label.btn:hover { background: #1d4ed8; }
+    input[type="file"] { display: none; }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 6px; height: 6px;
+      background: rgba(255,255,255,0.6); border-radius: 50%;
+      transform: translate(-50%, -50%); display: none; pointer-events: none;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <h1>RIG SIM // CH-19</h1>
+    <div class="stat">Mode: <span id="mode-txt">DRIVING CAB</span></div>
+    <div class="stat">Speed: <span id="speed-txt">0</span> MPH</div>
+    <div class="stat">Cigarette: <span id="cig-txt">Unlit</span></div>
+    <div class="controls">
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive / Walk<br/>
+      <kbd>F</kbd> Enter / Exit Truck<br/>
+      <kbd>C</kbd> Light / Puff Cigarette<br/>
+      <kbd>R</kbd> Toggle CB Radio<br/>
+      <kbd>V</kbd> Switch Camera (In Cab / Hood)
+    </div>
+  </div>
+
+  <div id="cb-panel">
+    <div class="cb-header">
+      <strong style="font-size:13px; color:#f59e0b;">COBRA 29 CB // CH 19</strong>
+      <div id="cb-led" class="cb-led"></div>
+    </div>
+    <div id="cb-status" style="font-size:12px; color:#94a3b8;">Radio OFF (Press R)</div>
+    <label class="btn" for="mp3-input">Load CB MP3s</label>
+    <input id="mp3-input" type="file" accept="audio/*" multiple />
+    <button id="next-track-btn" style="display:none; background:#475569;">Next Track</button>
+  </div>
+
+  <div id="crosshair"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // --- SCENE & RENDERER ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.FogExp2(0x87ceeb, 0.0045);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 500);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // --- LIGHTING ---
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b5323, 0.9);
+    scene.add(hemiLight);
+
+    const sun = new THREE.DirectionalLight(0xfff5e0, 1.4);
+    sun.position.set(40, 80, 30);
+    sun.castShadow = true;
+    scene.add(sun);
+
+    // --- GROUND & HIGHWAY ---
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(2000, 2000),
+      new THREE.MeshStandardMaterial({ color: 0x3b5e2b, roughness: 0.9 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 2000),
+      new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.8 })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.02;
+    road.receiveShadow = true;
+    scene.add(road);
+
+    // Dashed Center Line & Trees
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
+    const treeLeafMat = new THREE.MeshStandardMaterial({ color: 0x224b1c });
+
+    for (let z = -950; z <= 950; z += 12) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 5), lineMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(0, 0.04, z);
+      scene.add(dash);
+
+      if (Math.abs(z) % 24 === 0) {
+        [-14, 14].forEach(side => {
+          const tree = new THREE.Group();
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 3), treeTrunkMat);
+          trunk.position.y = 1.5;
+          const leaves = new THREE.Mesh(new THREE.ConeGeometry(2.2, 6, 7), treeLeafMat);
+          leaves.position.y = 5.5;
+          tree.add(trunk, leaves);
+          tree.position.set(side + (Math.random() * 4 - 2), 0, z);
+          scene.add(tree);
+        });
+      }
+    }
+
+    // --- SEMI TRUCK ---
+    const truck = new THREE.Group();
+    const cabMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.3, roughness: 0.4 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+
+    // Hood & Cab
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.3, 2.4), cabMat);
+    hood.position.set(0, 1.25, -2.2);
+    hood.castShadow = true;
+    truck.add(hood);
+
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 2.2), cabMat);
+    cab.position.set(0, 1.8, 0);
+    cab.castShadow = true;
+    truck.add(cab);
+
+    // Exhaust Stacks
+    [-1.25, 1.25].forEach(x => {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.2), chromeMat);
+      stack.position.set(x, 2.2, 0.9);
+      truck.add(stack);
+    });
+
+    // Trailer
+    const trailer = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 2.8, 9),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 })
+    );
+    trailer.position.set(0, 2.1, 5.8);
+    trailer.castShadow = true;
+    truck.add(trailer);
+
+    // Wheels
+    const wheelPositions = [
+      [-1.2, -2.5], [1.2, -2.5],
+      [-1.2, 0.6], [1.2, 0.6],
+      [-1.2, 8.5], [1.2, 8.5],
+      [-1.2, 9.8], [1.2, 9.8]
+    ];
+    wheelPositions.forEach(([x, z]) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 16), tireMat);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(x, 0.55, z);
+      truck.add(w);
+    });
+
+    scene.add(truck);
+
+    // --- FIRST-PERSON CIGARETTE & SMOKE PARTICLES ---
+    const cigGroup = new THREE.Group();
+    const cigBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.14, 8),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+    );
+    cigBody.rotation.x = Math.PI / 2.4;
+    const cigTip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.014, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0x334155 })
+    );
+    cigTip.position.set(0, 0.02, -0.068);
+    cigGroup.add(cigBody, cigTip);
+    cigGroup.position.set(0.22, -0.18, -0.35);
+    cigGroup.visible = false;
+    camera.add(cigGroup);
+    scene.add(camera);
+
+    const smokeParticles = [];
+    const smokeGeo = new THREE.SphereGeometry(0.04, 6, 6);
+    const smokeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.45 });
+
+    function spawnSmoke(worldPos, count = 1) {
+      for (let i = 0; i < count; i++) {
+        const p = new THREE.Mesh(smokeGeo, smokeMat.clone());
+        p.position.copy(worldPos);
+        p.position.x += (Math.random() - 0.5) * 0.05;
+        p.userData = { vy: 0.012 + Math.random() * 0.01, vx: (Math.random() - 0.5) * 0.008, life: 1.0 };
+        scene.add(p);
+        smokeParticles.push(p);
+      }
+    }
+
+    // --- AUDIO (CB RADIO STATIC + MP3 PLAYER) ---
+    let audioCtx = null;
+    let cbOn = false;
+    let cbTimer = 0;
+    const cbAudio = new Audio();
+    let playlist = [];
+    let trackIdx = 0;
+
+    function playCBSquelch() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const dur = 0.25 + Math.random() * 0.45;
+      const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.12;
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1400;
+      src.connect(filter);
+      filter.connect(audioCtx.destination);
+      src.start();
+
+      const led = document.getElementById('cb-led');
+      led.classList.add('tx');
+      setTimeout(() => led.classList.remove('tx'), dur * 1000);
+    }
+
+    document.getElementById('mp3-input').addEventListener('change', (e) => {
+      playlist = Array.from(e.target.files).map(f => URL.createObjectURL(f));
+      if (playlist.length > 0) {
+        trackIdx = 0;
+        cbAudio.src = playlist[0];
